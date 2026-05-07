@@ -1,0 +1,464 @@
+-- ============================================================
+-- AIR POLLUTION & ENVIRONMENTAL MONITORING SYSTEM
+-- Oracle SQL + PL/SQL Implementation
+-- Thapar Institute of Engineering and Technology
+-- UCS310 - DBMS Project | Group 2Q24
+-- Tamanna Chadha (1024170237) | Gourav Phogat (1024170236)
+-- ============================================================
+
+-- ============================================================
+-- SECTION 1: DROP EXISTING TABLES (Clean Slate)
+-- ============================================================
+BEGIN
+    EXECUTE IMMEDIATE 'DROP TABLE ALERTS CASCADE CONSTRAINTS';
+    EXECUTE IMMEDIATE 'DROP TABLE POLLUTANT_LOGS CASCADE CONSTRAINTS';
+    EXECUTE IMMEDIATE 'DROP TABLE SENSORS CASCADE CONSTRAINTS';
+    EXECUTE IMMEDIATE 'DROP TABLE POLLUTANT_TYPES CASCADE CONSTRAINTS';
+    EXECUTE IMMEDIATE 'DROP TABLE STATIONS CASCADE CONSTRAINTS';
+    EXECUTE IMMEDIATE 'DROP TABLE CITIES CASCADE CONSTRAINTS';
+EXCEPTION
+    WHEN OTHERS THEN NULL;
+END;
+/
+
+-- ============================================================
+-- SECTION 2: DDL - CREATE TABLES (Normalized to 3NF)
+-- ============================================================
+
+-- CITIES Table
+CREATE TABLE CITIES (
+    CityID      NUMBER PRIMARY KEY,
+    CityName    VARCHAR2(100) NOT NULL,
+    State       VARCHAR2(100) NOT NULL,
+    Country     VARCHAR2(100) DEFAULT 'India',
+    Population  NUMBER
+);
+
+-- STATIONS Table
+CREATE TABLE STATIONS (
+    StationID        NUMBER PRIMARY KEY,
+    StationName      VARCHAR2(150) NOT NULL,
+    CityID           NUMBER NOT NULL,
+    Latitude         NUMBER(10,6),
+    Longitude        NUMBER(10,6),
+    InstallationDate DATE,
+    Status           VARCHAR2(20) DEFAULT 'Active'
+                     CHECK (Status IN ('Active', 'Inactive', 'Maintenance')),
+    CONSTRAINT fk_station_city FOREIGN KEY (CityID) REFERENCES CITIES(CityID)
+);
+
+-- POLLUTANT_TYPES Table (stores safe threshold limits)
+CREATE TABLE POLLUTANT_TYPES (
+    PollutantID    NUMBER PRIMARY KEY,
+    PollutantName  VARCHAR2(50) NOT NULL,
+    Unit           VARCHAR2(20) NOT NULL,
+    SafeLimit      NUMBER NOT NULL,
+    HazardousLimit NUMBER NOT NULL,
+    Description    VARCHAR2(200)
+);
+
+-- SENSORS Table
+CREATE TABLE SENSORS (
+    SensorID           NUMBER PRIMARY KEY,
+    SensorType         VARCHAR2(50) NOT NULL,
+    StationID          NUMBER NOT NULL,
+    PollutantID        NUMBER NOT NULL,
+    LastCalibrationDate DATE,
+    IsOperational      CHAR(1) DEFAULT 'Y' CHECK (IsOperational IN ('Y','N')),
+    CONSTRAINT fk_sensor_station   FOREIGN KEY (StationID)   REFERENCES STATIONS(StationID),
+    CONSTRAINT fk_sensor_pollutant FOREIGN KEY (PollutantID) REFERENCES POLLUTANT_TYPES(PollutantID)
+);
+
+-- POLLUTANT_LOGS Table (core data table)
+CREATE TABLE POLLUTANT_LOGS (
+    LogID        NUMBER PRIMARY KEY,
+    SensorID     NUMBER NOT NULL,
+    RawValue     NUMBER NOT NULL,
+    LogTimestamp TIMESTAMP DEFAULT SYSTIMESTAMP,
+    AQI_Value    NUMBER,
+    AQI_Category VARCHAR2(30),
+    CONSTRAINT fk_log_sensor FOREIGN KEY (SensorID) REFERENCES SENSORS(SensorID),
+    CONSTRAINT chk_positive_value CHECK (RawValue >= 0)
+);
+
+-- ALERTS Table
+CREATE TABLE ALERTS (
+    AlertID      NUMBER PRIMARY KEY,
+    LogID        NUMBER NOT NULL,
+    SensorID     NUMBER NOT NULL,
+    AlertLevel   VARCHAR2(20) CHECK (AlertLevel IN ('Warning','Hazardous','Emergency')),
+    AlertMessage VARCHAR2(300),
+    AlertTime    TIMESTAMP DEFAULT SYSTIMESTAMP,
+    IsResolved   CHAR(1) DEFAULT 'N' CHECK (IsResolved IN ('Y','N')),
+    CONSTRAINT fk_alert_log    FOREIGN KEY (LogID)    REFERENCES POLLUTANT_LOGS(LogID),
+    CONSTRAINT fk_alert_sensor FOREIGN KEY (SensorID) REFERENCES SENSORS(SensorID)
+);
+
+-- ============================================================
+-- SECTION 3: SEQUENCES
+-- ============================================================
+CREATE SEQUENCE seq_city      START WITH 1 INCREMENT BY 1;
+CREATE SEQUENCE seq_station   START WITH 1 INCREMENT BY 1;
+CREATE SEQUENCE seq_pollutant START WITH 1 INCREMENT BY 1;
+CREATE SEQUENCE seq_sensor    START WITH 1 INCREMENT BY 1;
+CREATE SEQUENCE seq_log       START WITH 1 INCREMENT BY 1;
+CREATE SEQUENCE seq_alert     START WITH 1 INCREMENT BY 1;
+
+-- ============================================================
+-- SECTION 4: DML - INSERT SAMPLE DATA
+-- ============================================================
+
+-- Cities
+INSERT INTO CITIES VALUES (seq_city.NEXTVAL, 'Delhi',     'Delhi',         'India', 32000000);
+INSERT INTO CITIES VALUES (seq_city.NEXTVAL, 'Mumbai',    'Maharashtra',   'India', 20700000);
+INSERT INTO CITIES VALUES (seq_city.NEXTVAL, 'Patiala',   'Punjab',        'India', 450000);
+INSERT INTO CITIES VALUES (seq_city.NEXTVAL, 'Bangalore', 'Karnataka',     'India', 12400000);
+COMMIT;
+
+-- Stations
+INSERT INTO STATIONS VALUES (seq_station.NEXTVAL, 'Anand Vihar Monitor',   1, 28.646800, 77.316200, DATE '2020-01-15', 'Active');
+INSERT INTO STATIONS VALUES (seq_station.NEXTVAL, 'Bandra Kurla Complex',  2, 19.065300, 72.868100, DATE '2019-06-10', 'Active');
+INSERT INTO STATIONS VALUES (seq_station.NEXTVAL, 'Thapar University Stn', 3, 30.356200, 76.394600, DATE '2021-08-01', 'Active');
+INSERT INTO STATIONS VALUES (seq_station.NEXTVAL, 'Hebbal Lake Station',   4, 13.052700, 77.597000, DATE '2022-03-20', 'Maintenance');
+COMMIT;
+
+-- Pollutant Types
+INSERT INTO POLLUTANT_TYPES VALUES (seq_pollutant.NEXTVAL, 'PM2.5', 'µg/m³', 60,  250, 'Fine particulate matter < 2.5 microns');
+INSERT INTO POLLUTANT_TYPES VALUES (seq_pollutant.NEXTVAL, 'PM10',  'µg/m³', 100, 430, 'Coarse particulate matter < 10 microns');
+INSERT INTO POLLUTANT_TYPES VALUES (seq_pollutant.NEXTVAL, 'CO',    'mg/m³', 2,   10,  'Carbon Monoxide');
+INSERT INTO POLLUTANT_TYPES VALUES (seq_pollutant.NEXTVAL, 'NO2',   'µg/m³', 80,  400, 'Nitrogen Dioxide');
+INSERT INTO POLLUTANT_TYPES VALUES (seq_pollutant.NEXTVAL, 'SO2',   'µg/m³', 80,  800, 'Sulphur Dioxide');
+COMMIT;
+
+-- Sensors
+INSERT INTO SENSORS VALUES (seq_sensor.NEXTVAL, 'PM Laser Sensor',   1, 1, DATE '2024-01-10', 'Y');
+INSERT INTO SENSORS VALUES (seq_sensor.NEXTVAL, 'PM Laser Sensor',   1, 2, DATE '2024-01-10', 'Y');
+INSERT INTO SENSORS VALUES (seq_sensor.NEXTVAL, 'Electrochemical',   2, 3, DATE '2024-03-01', 'Y');
+INSERT INTO SENSORS VALUES (seq_sensor.NEXTVAL, 'Optical Sensor',    3, 4, DATE '2023-11-15', 'Y');
+INSERT INTO SENSORS VALUES (seq_sensor.NEXTVAL, 'UV Fluorescence',   3, 5, DATE '2024-02-20', 'Y');
+INSERT INTO SENSORS VALUES (seq_sensor.NEXTVAL, 'Electrochemical',   4, 3, DATE '2023-09-05', 'N');
+COMMIT;
+
+-- Sample Pollutant Logs
+INSERT INTO POLLUTANT_LOGS (LogID, SensorID, RawValue, LogTimestamp) VALUES (seq_log.NEXTVAL, 1, 45.2,  SYSTIMESTAMP - INTERVAL '2' HOUR);
+INSERT INTO POLLUTANT_LOGS (LogID, SensorID, RawValue, LogTimestamp) VALUES (seq_log.NEXTVAL, 2, 112.5, SYSTIMESTAMP - INTERVAL '1' HOUR);
+INSERT INTO POLLUTANT_LOGS (LogID, SensorID, RawValue, LogTimestamp) VALUES (seq_log.NEXTVAL, 3, 8.9,   SYSTIMESTAMP - INTERVAL '3' HOUR);
+INSERT INTO POLLUTANT_LOGS (LogID, SensorID, RawValue, LogTimestamp) VALUES (seq_log.NEXTVAL, 4, 320.0, SYSTIMESTAMP - INTERVAL '30' MINUTE);
+INSERT INTO POLLUTANT_LOGS (LogID, SensorID, RawValue, LogTimestamp) VALUES (seq_log.NEXTVAL, 5, 55.0,  SYSTIMESTAMP);
+COMMIT;
+
+-- ============================================================
+-- SECTION 5: FUNCTION - Calculate AQI Category
+-- ============================================================
+CREATE OR REPLACE FUNCTION fn_get_aqi_category(p_value NUMBER, p_safe_limit NUMBER, p_hazardous_limit NUMBER)
+RETURN VARCHAR2
+IS
+    v_ratio NUMBER;
+BEGIN
+    v_ratio := p_value / p_safe_limit;
+    IF p_value <= p_safe_limit * 0.5 THEN
+        RETURN 'Good';
+    ELSIF p_value <= p_safe_limit THEN
+        RETURN 'Satisfactory';
+    ELSIF p_value <= p_safe_limit * 1.5 THEN
+        RETURN 'Moderate';
+    ELSIF p_value <= p_hazardous_limit * 0.5 THEN
+        RETURN 'Poor';
+    ELSIF p_value <= p_hazardous_limit THEN
+        RETURN 'Very Poor';
+    ELSE
+        RETURN 'Hazardous';
+    END IF;
+END;
+/
+
+-- ============================================================
+-- SECTION 6: FUNCTION - Calculate Numeric AQI Value
+-- ============================================================
+CREATE OR REPLACE FUNCTION fn_calculate_aqi(p_value NUMBER, p_safe_limit NUMBER)
+RETURN NUMBER
+IS
+BEGIN
+    RETURN ROUND((p_value / p_safe_limit) * 100, 2);
+END;
+/
+
+-- ============================================================
+-- SECTION 7: TRIGGER - Auto AQI Calculation on Insert
+-- ============================================================
+CREATE OR REPLACE TRIGGER trg_calculate_aqi
+BEFORE INSERT ON POLLUTANT_LOGS
+FOR EACH ROW
+DECLARE
+    v_safe_limit     NUMBER;
+    v_hazardous_limit NUMBER;
+    v_pollutant_id   NUMBER;
+BEGIN
+    -- Get pollutant limits via sensor
+    SELECT pt.SafeLimit, pt.HazardousLimit, pt.PollutantID
+    INTO v_safe_limit, v_hazardous_limit, v_pollutant_id
+    FROM SENSORS s
+    JOIN POLLUTANT_TYPES pt ON s.PollutantID = pt.PollutantID
+    WHERE s.SensorID = :NEW.SensorID;
+
+    -- Validate: negative values not allowed
+    IF :NEW.RawValue < 0 THEN
+        RAISE_APPLICATION_ERROR(-20001, 'ERROR: Pollution value cannot be negative.');
+    END IF;
+
+    -- Auto-compute AQI
+    :NEW.AQI_Value    := fn_calculate_aqi(:NEW.RawValue, v_safe_limit);
+    :NEW.AQI_Category := fn_get_aqi_category(:NEW.RawValue, v_safe_limit, v_hazardous_limit);
+
+EXCEPTION
+    WHEN NO_DATA_FOUND THEN
+        RAISE_APPLICATION_ERROR(-20002, 'ERROR: Sensor ID ' || :NEW.SensorID || ' not found.');
+END;
+/
+
+-- ============================================================
+-- SECTION 8: TRIGGER - Auto Alert Generation
+-- ============================================================
+CREATE OR REPLACE TRIGGER trg_generate_alert
+AFTER INSERT ON POLLUTANT_LOGS
+FOR EACH ROW
+DECLARE
+    v_safe_limit      NUMBER;
+    v_hazardous_limit NUMBER;
+    v_pollutant_name  VARCHAR2(50);
+    v_station_name    VARCHAR2(150);
+    v_alert_level     VARCHAR2(20);
+    v_alert_msg       VARCHAR2(300);
+BEGIN
+    -- Fetch pollutant & station info
+    SELECT pt.SafeLimit, pt.HazardousLimit, pt.PollutantName, st.StationName
+    INTO v_safe_limit, v_hazardous_limit, v_pollutant_name, v_station_name
+    FROM SENSORS s
+    JOIN POLLUTANT_TYPES pt ON s.PollutantID = pt.PollutantID
+    JOIN STATIONS st ON s.StationID = st.StationID
+    WHERE s.SensorID = :NEW.SensorID;
+
+    -- Determine alert level
+    IF :NEW.RawValue > v_hazardous_limit THEN
+        v_alert_level := 'Emergency';
+        v_alert_msg   := 'EMERGENCY: ' || v_pollutant_name || ' = ' || :NEW.RawValue ||
+                         ' at ' || v_station_name || '. Far exceeds hazardous limit of ' || v_hazardous_limit;
+
+    ELSIF :NEW.RawValue > v_safe_limit THEN
+        v_alert_level := 'Warning';
+        v_alert_msg   := 'WARNING: ' || v_pollutant_name || ' = ' || :NEW.RawValue ||
+                         ' at ' || v_station_name || '. Exceeds safe limit of ' || v_safe_limit;
+    END IF;
+
+    -- Insert alert if needed
+    IF v_alert_level IS NOT NULL THEN
+        INSERT INTO ALERTS (AlertID, LogID, SensorID, AlertLevel, AlertMessage)
+        VALUES (seq_alert.NEXTVAL, :NEW.LogID, :NEW.SensorID, v_alert_level, v_alert_msg);
+    END IF;
+
+EXCEPTION
+    WHEN OTHERS THEN NULL;
+END;
+/
+
+-- ============================================================
+-- SECTION 9: STORED PROCEDURE - Insert New Pollution Reading
+-- ============================================================
+CREATE OR REPLACE PROCEDURE sp_insert_reading(
+    p_sensor_id  IN NUMBER,
+    p_raw_value  IN NUMBER
+)
+IS
+    v_operational CHAR(1);
+BEGIN
+    -- Check sensor is operational
+    SELECT IsOperational INTO v_operational
+    FROM SENSORS WHERE SensorID = p_sensor_id;
+
+    IF v_operational = 'N' THEN
+        RAISE_APPLICATION_ERROR(-20003, 'ERROR: Sensor ' || p_sensor_id || ' is not operational.');
+    END IF;
+
+    INSERT INTO POLLUTANT_LOGS (LogID, SensorID, RawValue)
+    VALUES (seq_log.NEXTVAL, p_sensor_id, p_raw_value);
+
+    COMMIT;
+    DBMS_OUTPUT.PUT_LINE('SUCCESS: Reading inserted for Sensor ' || p_sensor_id);
+
+EXCEPTION
+    WHEN NO_DATA_FOUND THEN
+        ROLLBACK;
+        DBMS_OUTPUT.PUT_LINE('ERROR: Sensor ID not found.');
+    WHEN OTHERS THEN
+        ROLLBACK;
+        DBMS_OUTPUT.PUT_LINE('ERROR: ' || SQLERRM);
+END;
+/
+
+-- ============================================================
+-- SECTION 10: STORED PROCEDURE - Get Station Summary
+-- ============================================================
+CREATE OR REPLACE PROCEDURE sp_station_summary(p_station_id IN NUMBER)
+IS
+    CURSOR c_logs IS
+        SELECT pt.PollutantName, pl.RawValue, pl.AQI_Category, pl.LogTimestamp
+        FROM POLLUTANT_LOGS pl
+        JOIN SENSORS s ON pl.SensorID = s.SensorID
+        JOIN POLLUTANT_TYPES pt ON s.PollutantID = pt.PollutantID
+        WHERE s.StationID = p_station_id
+        ORDER BY pl.LogTimestamp DESC;
+
+    v_station_name VARCHAR2(150);
+    v_count        NUMBER := 0;
+BEGIN
+    SELECT StationName INTO v_station_name FROM STATIONS WHERE StationID = p_station_id;
+    DBMS_OUTPUT.PUT_LINE('=== Station Report: ' || v_station_name || ' ===');
+
+    FOR rec IN c_logs LOOP
+        DBMS_OUTPUT.PUT_LINE(rec.PollutantName || ': ' || rec.RawValue || ' | AQI: ' || rec.AQI_Category || ' | Time: ' || rec.LogTimestamp);
+        v_count := v_count + 1;
+        EXIT WHEN v_count >= 10;
+    END LOOP;
+
+    IF v_count = 0 THEN
+        DBMS_OUTPUT.PUT_LINE('No records found.');
+    END IF;
+EXCEPTION
+    WHEN NO_DATA_FOUND THEN
+        DBMS_OUTPUT.PUT_LINE('Station not found.');
+END;
+/
+
+-- ============================================================
+-- SECTION 11: VIEWS
+-- ============================================================
+
+-- View 1: Latest Reading per Station
+CREATE OR REPLACE VIEW vw_latest_station_readings AS
+SELECT
+    st.StationName,
+    ci.CityName,
+    pt.PollutantName,
+    pl.RawValue,
+    pt.Unit,
+    pl.AQI_Category,
+    pl.LogTimestamp
+FROM POLLUTANT_LOGS pl
+JOIN SENSORS s        ON pl.SensorID    = s.SensorID
+JOIN POLLUTANT_TYPES pt ON s.PollutantID = pt.PollutantID
+JOIN STATIONS st      ON s.StationID    = st.StationID
+JOIN CITIES ci        ON st.CityID      = ci.CityID
+WHERE pl.LogTimestamp = (
+    SELECT MAX(pl2.LogTimestamp)
+    FROM POLLUTANT_LOGS pl2
+    JOIN SENSORS s2 ON pl2.SensorID = s2.SensorID
+    WHERE s2.StationID = st.StationID AND s2.PollutantID = pt.PollutantID
+);
+
+-- View 2: Active Alerts Dashboard
+CREATE OR REPLACE VIEW vw_active_alerts AS
+SELECT
+    a.AlertID,
+    a.AlertLevel,
+    a.AlertMessage,
+    a.AlertTime,
+    st.StationName,
+    ci.CityName
+FROM ALERTS a
+JOIN SENSORS s   ON a.SensorID  = s.SensorID
+JOIN STATIONS st ON s.StationID = st.StationID
+JOIN CITIES ci   ON st.CityID   = ci.CityID
+WHERE a.IsResolved = 'N'
+ORDER BY a.AlertTime DESC;
+
+-- View 3: Daily Average per Pollutant
+CREATE OR REPLACE VIEW vw_daily_avg_pollution AS
+SELECT
+    ci.CityName,
+    pt.PollutantName,
+    pt.Unit,
+    TRUNC(pl.LogTimestamp) AS LogDate,
+    ROUND(AVG(pl.RawValue), 2) AS AvgValue,
+    ROUND(AVG(pl.AQI_Value), 2) AS AvgAQI
+FROM POLLUTANT_LOGS pl
+JOIN SENSORS s      ON pl.SensorID   = s.SensorID
+JOIN POLLUTANT_TYPES pt ON s.PollutantID = pt.PollutantID
+JOIN STATIONS st    ON s.StationID   = st.StationID
+JOIN CITIES ci      ON st.CityID     = ci.CityID
+GROUP BY ci.CityName, pt.PollutantName, pt.Unit, TRUNC(pl.LogTimestamp);
+
+-- ============================================================
+-- SECTION 12: COMPLEX QUERIES
+-- ============================================================
+
+-- Query 1: Top 5 most polluted stations today
+SELECT st.StationName, ci.CityName, pt.PollutantName, ROUND(AVG(pl.RawValue),2) AS AvgPollution
+FROM POLLUTANT_LOGS pl
+JOIN SENSORS s      ON pl.SensorID    = s.SensorID
+JOIN POLLUTANT_TYPES pt ON s.PollutantID = pt.PollutantID
+JOIN STATIONS st    ON s.StationID    = st.StationID
+JOIN CITIES ci      ON st.CityID      = ci.CityID
+WHERE TRUNC(pl.LogTimestamp) = TRUNC(SYSDATE)
+GROUP BY st.StationName, ci.CityName, pt.PollutantName
+ORDER BY AvgPollution DESC
+FETCH FIRST 5 ROWS ONLY;
+
+-- Query 2: Stations with active alerts
+SELECT DISTINCT st.StationName, ci.CityName, a.AlertLevel, COUNT(*) AS AlertCount
+FROM ALERTS a
+JOIN SENSORS s   ON a.SensorID  = s.SensorID
+JOIN STATIONS st ON s.StationID = st.StationID
+JOIN CITIES ci   ON st.CityID   = ci.CityID
+WHERE a.IsResolved = 'N'
+GROUP BY st.StationName, ci.CityName, a.AlertLevel
+ORDER BY AlertCount DESC;
+
+-- Query 3: Sensor health check
+SELECT s.SensorID, s.SensorType, st.StationName, pt.PollutantName,
+       s.LastCalibrationDate,
+       ROUND(SYSDATE - s.LastCalibrationDate) AS DaysSinceCalibration,
+       s.IsOperational
+FROM SENSORS s
+JOIN STATIONS st ON s.StationID = st.StationID
+JOIN POLLUTANT_TYPES pt ON s.PollutantID = pt.PollutantID
+ORDER BY DaysSinceCalibration DESC;
+
+-- ============================================================
+-- SECTION 13: TRANSACTION DEMO
+-- ============================================================
+BEGIN
+    -- Test: Insert valid reading via procedure
+    sp_insert_reading(1, 78.5);
+
+    -- Test: Insert critical reading (should trigger alert)
+    sp_insert_reading(2, 500.0);
+
+    -- Test: Attempt invalid negative value (should rollback)
+    BEGIN
+        sp_insert_reading(3, -10);
+    EXCEPTION
+        WHEN OTHERS THEN
+            DBMS_OUTPUT.PUT_LINE('Caught expected error: ' || SQLERRM);
+    END;
+END;
+/
+
+-- ============================================================
+-- VERIFY DATA
+-- ============================================================
+SELECT 'CITIES'         AS TableName, COUNT(*) AS Records FROM CITIES         UNION ALL
+SELECT 'STATIONS',        COUNT(*) FROM STATIONS                               UNION ALL
+SELECT 'POLLUTANT_TYPES', COUNT(*) FROM POLLUTANT_TYPES                        UNION ALL
+SELECT 'SENSORS',         COUNT(*) FROM SENSORS                                UNION ALL
+SELECT 'POLLUTANT_LOGS',  COUNT(*) FROM POLLUTANT_LOGS                         UNION ALL
+SELECT 'ALERTS',          COUNT(*) FROM ALERTS;
+
+-- Show alerts
+SELECT * FROM vw_active_alerts;
+
+-- Show latest readings
+SELECT * FROM vw_latest_station_readings;
+
+-- ============================================================
+-- END OF SCRIPT
+-- ============================================================
